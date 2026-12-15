@@ -27,27 +27,7 @@ interface HeroContent {
   urgencyText: string | null;
 }
 
-const heroVariants = {
-  hidden: { opacity: 0 },
-  visible: {
-    opacity: 1,
-    transition: {
-      duration: 0.6,
-      staggerChildren: 0.3,
-    },
-  },
-};
 
-const itemVariants = {
-  hidden: { opacity: 0, y: 30 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: {
-      duration: 0.8,
-    },
-  },
-};
 
 const Hero = ({ activeSale }: HeroProps) => {
   const { isSearchActive } = useSearch();

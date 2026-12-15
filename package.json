@@ -23,7 +23,7 @@
     "iconsax": "^0.0.1",
     "iconsax-reactjs": "^0.0.8",
     "jsonwebtoken": "^9.0.2",
-    "next": "15.3.1",
+    "next": "15.3.9",
     "nodemailer": "^7.0.10",
     "paystack-js": "^0.18.1",
     "prisma": "^6.18.0",
@@ -43,7 +43,7 @@
     "@types/react-dom": "^19",
     "autoprefixer": "^10.4.21",
     "eslint": "^9",
-    "eslint-config-next": "15.3.1",
+    "eslint-config-next": "15.3.9",
     "postcss": "^8.5.3",
     "tailwindcss": "^4.1.4",
     "typescript": "^5"
