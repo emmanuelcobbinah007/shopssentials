@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { customerIdFrom, signInRequired } from "@/lib/customer";
 import { PrismaClient } from "../../../../generated/prisma";
 
 const prisma = new PrismaClient();
 
 export async function DELETE(request: NextRequest) {
   try {
-    const { userId, productId } = await request.json();
+    const userId = customerIdFrom(request);
+    if (!userId) return signInRequired();
+    const { productId } = await request.json();
 
     if (!userId || !productId) {
       return NextResponse.json(

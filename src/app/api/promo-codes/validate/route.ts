@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { customerIdFrom, signInRequired } from "@/lib/customer";
 import { PrismaClient } from "@/generated/prisma";
 
 const prisma = new PrismaClient();
 
 export async function POST(request: NextRequest) {
   try {
-    const { code, userId, storefront, subtotal } = await request.json();
+    const userId = customerIdFrom(request);
+    if (!userId) return signInRequired();
+    const { code, storefront, subtotal } = await request.json();
 
     if (!code || !userId || !storefront || subtotal === undefined) {
       return NextResponse.json(

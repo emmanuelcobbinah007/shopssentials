@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { customerIdFrom, signInRequired } from "@/lib/customer";
 import { PrismaClient } from "@/generated/prisma";
-import jwt from "jsonwebtoken";
 
 const prisma = new PrismaClient();
 
@@ -95,38 +95,8 @@ export async function GET(request: NextRequest) {
 // POST /api/reviews - Create a new review
 export async function POST(request: NextRequest) {
   try {
-    const token = request.headers.get("authorization")?.replace("Bearer ", "");
-
-    if (!token) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Authentication required",
-        },
-        { status: 401 }
-      );
-    }
-
-    let decoded: { userId?: string; id?: string } | undefined;
-    try {
-      decoded = jwt.verify(
-        token,
-        process.env.JWT_SECRET || "fallback-secret"
-      ) as { userId?: string; id?: string };
-    } catch (error) {
-      // Try with fallback secret for backward compatibility
-      try {
-        decoded = jwt.verify(token, "fallback-secret") as {
-          userId?: string;
-          id?: string;
-        };
-      } catch {
-        throw error; // Throw original error if both fail
-      }
-    }
-
-    // Handle both old format (id) and new format (userId)
-    const userId = decoded?.userId || decoded?.id;
+    const userId = customerIdFrom(request);
+    if (!userId) return signInRequired();
 
     if (!userId) {
       return NextResponse.json(
@@ -248,23 +218,8 @@ export async function POST(request: NextRequest) {
 // PUT /api/reviews - Update an existing review
 export async function PUT(request: NextRequest) {
   try {
-    const token = request.headers.get("authorization")?.replace("Bearer ", "");
-
-    if (!token) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Authentication required",
-        },
-        { status: 401 }
-      );
-    }
-
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET || "fallback-secret"
-    ) as { userId?: string; id?: string };
-    const userId = decoded.userId || decoded.id;
+    const userId = customerIdFrom(request);
+    if (!userId) return signInRequired();
 
     if (!userId) {
       return NextResponse.json(
