@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { customerIdFrom, signInRequired } from "@/lib/customer";
 import { PrismaClient } from "../../../../generated/prisma";
 
 const prisma = new PrismaClient();
@@ -6,7 +7,9 @@ const prisma = new PrismaClient();
 // Update user phone number
 export async function PATCH(request: NextRequest) {
   try {
-    const { userId, phone } = await request.json();
+    const userId = customerIdFrom(request);
+    if (!userId) return signInRequired();
+    const { phone } = await request.json();
 
     // Validate input
     if (!userId || !phone) {

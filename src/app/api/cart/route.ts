@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { customerIdFrom, signInRequired } from "@/lib/customer";
 import { PrismaClient } from "../../../generated/prisma";
 
 const prisma = new PrismaClient();
 
 export async function GET(request: NextRequest) {
   try {
-    const { searchParams } = new URL(request.url);
-    const userId = searchParams.get("userId");
+    const userId = customerIdFrom(request);
+    if (!userId) return signInRequired();
 
     if (!userId) {
       return NextResponse.json(
@@ -75,7 +76,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const { userId, productId, quantity = 1, size } = await request.json();
+    const userId = customerIdFrom(request);
+    if (!userId) return signInRequired();
+    const { productId, quantity = 1, size } = await request.json();
 
     if (!userId || !productId) {
       return NextResponse.json(
@@ -164,7 +167,9 @@ export async function POST(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
-    const { userId, productId, quantity, size } = await request.json();
+    const userId = customerIdFrom(request);
+    if (!userId) return signInRequired();
+    const { productId, quantity, size } = await request.json();
 
     if (!userId || !productId || quantity === undefined) {
       return NextResponse.json(
@@ -249,7 +254,8 @@ export async function PUT(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const userId = searchParams.get("userId");
+    const userId = customerIdFrom(request);
+    if (!userId) return signInRequired();
     const productId = searchParams.get("productId");
     const size = searchParams.get("size");
 

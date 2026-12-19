@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { AuthProvider } from "./contexts/AuthContext";
 import { CartProvider } from "./contexts/CartContext";
+import { sendTokenWithApiCalls } from "@/lib/customerToken.client";
 import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 
@@ -37,6 +38,9 @@ const queryClient = new QueryClient({
 interface ProvidersProps {
   children: React.ReactNode;
 }
+
+// The saved sign-in token goes with every /api call, so routes know the Customer.
+sendTokenWithApiCalls();
 
 export function Providers({ children }: ProvidersProps) {
   return (

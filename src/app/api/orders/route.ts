@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { customerIdFrom, signInRequired } from "@/lib/customer";
 import { PrismaClient, Prisma } from "@/generated/prisma";
 
 const prisma = new PrismaClient();
@@ -90,9 +91,10 @@ interface OrderWithTotals extends OrderWithItems {
 // Create a new order
 export async function POST(request: NextRequest) {
   try {
+    const userId = customerIdFrom(request);
+    if (!userId) return signInRequired();
     const body = await request.json();
     const {
-      userId,
       items,
       storefront = "SHOPSSENTIALS",
       shippingInfo,
@@ -313,7 +315,8 @@ export async function POST(request: NextRequest) {
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const userId = searchParams.get("userId");
+    const userId = customerIdFrom(request);
+    if (!userId) return signInRequired();
     const storefront = searchParams.get("storefront") || "SHOPSSENTIALS";
     const page = parseInt(searchParams.get("page") || "1");
     const limit = parseInt(searchParams.get("limit") || "10");

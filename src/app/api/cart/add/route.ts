@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { customerIdFrom, signInRequired } from "@/lib/customer";
 import { PrismaClient } from "../../../../generated/prisma";
 
 const prisma = new PrismaClient();
 
 export async function POST(request: NextRequest) {
   try {
-    const { userId, productId, quantity = 1, size } = await request.json();
+    const userId = customerIdFrom(request);
+    if (!userId) return signInRequired();
+    const { productId, quantity = 1, size } = await request.json();
 
     // Check if user is authenticated
     if (!userId) {
