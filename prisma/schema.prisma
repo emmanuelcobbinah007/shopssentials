@@ -137,6 +137,45 @@ model Product {
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
   images           ProductImage[]
+  variants         Variant[]
+  /// The Variant set the Product's Variants were made from; a template, not a live link.
+  variantSetId     String?          @db.Uuid
+  variantSet       VariantSet?      @relation(fields: [variantSetId], references: [id], onDelete: SetNull)
+}
+
+model Variant {
+  id         String      @id @default(uuid()) @db.Uuid
+  productId  String      @db.Uuid
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name       String
+  /// Order among the Product's Variants, from 0.
+  position   Int         @default(0)
+  stock      Int         @default(0)
+  /// Null: the Variant uses the Product price.
+  price      Float?
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@unique([productId, name])
+}
+
+/// A Storefront's reusable list of Variant names. See GLOSSARY.md.
+model VariantSet {
+  id         String      @id @default(uuid()) @db.Uuid
+  storefront Storefront
+  name       String
+  /// What Customers see the options as, such as "Size".
+  label      String      @default("Size")
+  options    String[]
+  /// The old size chart this set was copied from, kept for Lorace until Phase 2 (ADR 0007).
+  sizingType SizingType?
+  products   Product[]
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@unique([storefront, name])
 }
 
 model ProductImage {
@@ -188,6 +227,9 @@ model CartItem {
   cart                  Cart     @relation(fields: [cartId], references: [id])
   productId             String   @db.Uuid
   product               Product  @relation(fields: [productId], references: [id])
+  /// The Variant bought; written by Storefronts from Phase 2 (ADR 0007). size keeps the text.
+  variantId             String?  @db.Uuid
+  variant               Variant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 }
@@ -224,6 +266,9 @@ model OrderItem {
   productId          String   @db.Uuid
   product            Product  @relation(fields: [productId], references: [id])
   priceAtTimeOfOrder Float?   @default(0.00)
+  /// The Variant bought; written by Storefronts from Phase 2 (ADR 0007). size keeps the text.
+  variantId          String?  @db.Uuid
+  variant            Variant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 }

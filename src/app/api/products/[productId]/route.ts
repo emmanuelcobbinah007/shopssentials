@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { PrismaClient } from "../../../../generated/prisma";
+import { variantInclude, variantView } from "@/lib/variantView";
 
 const prisma = new PrismaClient();
 
@@ -42,6 +43,7 @@ export async function GET(
             rating: true,
           },
         },
+        ...variantInclude,
       },
     });
 
@@ -58,15 +60,18 @@ export async function GET(
           reviewCount
         : 0;
 
+    // Prices, stock and the picker come from the Product's Variants (ADR 0007 in the admin repo).
+    const view = variantView(product);
+
     const transformedProduct = {
       id: product.id,
       name: product.name,
-      price:
-        product.salePercent > 0
-          ? `GHS${(product.price * (1 - product.salePercent / 100)).toFixed(2)}`
-          : `GHS${product.price.toFixed(2)}`,
-      originalPrice:
-        product.salePercent > 0 ? `GHS${product.price.toFixed(2)}` : undefined,
+      price: view.price,
+      originalPrice: view.originalPrice,
+      priceRange: view.priceRange,
+      hasVariants: view.hasVariants,
+      variantLabel: view.variantLabel,
+      variants: view.variants,
       image: product.images[0]?.url || "/images/placeholder.jpg",
       images: product.images.map((img) => img.url),
       description: product.descriptionLong || product.descriptionShort,
@@ -76,14 +81,14 @@ export async function GET(
       subCategoryName: product.subCategory?.name,
       rating: averageRating,
       reviews: reviewCount,
-      inStock: product.stock > 0,
+      inStock: view.inStock,
       isOnSale: product.salePercent > 0,
       salePercent: product.salePercent > 0 ? product.salePercent : undefined,
       categoryId: product.categoryId,
       subCategoryId: product.subCategoryId,
-      stock: product.stock,
+      stock: view.stock,
       features: [
-        `Stock: ${product.stock} units`,
+        `Stock: ${view.stock} units`,
         product.salePercent > 0
           ? `${product.salePercent}% off`
           : "Regular price",

@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { customerIdFrom, signInRequired } from "@/lib/customer";
 import { PrismaClient } from "../../../../generated/prisma";
+import {
+  cartRefusalMessage,
+  chargePrice,
+  lineVariantFields,
+  resolveCartVariant,
+  variantLabel,
+} from "@/lib/variantRules";
 
 const prisma = new PrismaClient();
 
@@ -8,7 +15,7 @@ export async function POST(request: NextRequest) {
   try {
     const userId = customerIdFrom(request);
     if (!userId) return signInRequired();
-    const { productId, quantity = 1, size } = await request.json();
+    const { productId, quantity = 1, variantId } = await request.json();
 
     // Check if user is authenticated
     if (!userId) {
@@ -40,14 +47,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      return NextResponse.json({ error: "Quantity must be a whole number of 1 or more" }, { status: 400 });
+    }
+
     // Verify the product exists
     const product = await prisma.product.findUnique({
-      where: { id: productId },
+      where: { id: productId, storefront: "SHOPSSENTIALS", isHidden: false },
+      include: {
+        variants: { orderBy: { position: "asc" } },
+        variantSet: { select: { label: true } },
+      },
     });
 
     if (!product) {
       return NextResponse.json({ error: "Product not found" }, { status: 404 });
     }
+
+    // The Variant must be this Product's and have stock; with several, the Customer must choose.
+    const choice = resolveCartVariant(product, variantId);
+    if (!choice.ok) {
+      return NextResponse.json(
+        { error: cartRefusalMessage(choice.reason, variantLabel(product)), code: choice.reason },
+        { status: choice.reason === "VARIANT_NOT_FOUND" ? 400 : 409 }
+      );
+    }
+    const line = lineVariantFields(choice.variant);
 
     // Find or create cart for the user
     let cart = await prisma.cart.findUnique({
@@ -73,7 +98,7 @@ export async function POST(request: NextRequest) {
       where: {
         cartId: cart.id,
         productId,
-        size: size || null, // Handle size if provided
+        variantId: line.variantId,
       },
     });
 
@@ -100,20 +125,14 @@ export async function POST(request: NextRequest) {
         cartItem: updatedCartItem,
       });
     } else {
-      // Create new cart item
-      // Calculate the price at the time of addition, considering sale
-      const effectivePrice =
-        product.salePercent > 0
-          ? product.price - (product.price * product.salePercent) / 100
-          : product.price;
-
+      // Create new cart item, priced for the chosen Variant with the Effective sale taken off
       const newCartItem = await prisma.cartItem.create({
         data: {
           cartId: cart.id,
           productId,
           quantity,
-          size,
-          priceAtTimeOfAddition: effectivePrice,
+          ...line,
+          priceAtTimeOfAddition: chargePrice(product, choice.variant),
         },
         include: {
           product: {

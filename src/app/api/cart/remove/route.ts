@@ -8,7 +8,8 @@ export async function DELETE(request: NextRequest) {
   try {
     const userId = customerIdFrom(request);
     if (!userId) return signInRequired();
-    const { productId } = await request.json();
+    // variantId picks one line of the Product; left out, every line of it goes (as before Variants).
+    const { productId, variantId } = await request.json();
 
     if (!userId || !productId) {
       return NextResponse.json(
@@ -37,6 +38,7 @@ export async function DELETE(request: NextRequest) {
       where: {
         cartId: cart.id,
         productId: productId,
+        ...(variantId === undefined ? {} : { variantId }),
       },
     });
 

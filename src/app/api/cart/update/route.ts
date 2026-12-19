@@ -8,7 +8,9 @@ export async function PUT(request: NextRequest) {
   try {
     const userId = customerIdFrom(request);
     if (!userId) return signInRequired();
-    const { productId, quantity } = await request.json();
+    // variantId picks one line of the Product; left out, its lines are treated as one (as before Variants).
+    const { productId, quantity, variantId } = await request.json();
+    const line = variantId === undefined ? {} : { variantId };
 
     if (!userId || !productId || quantity === undefined) {
       return NextResponse.json(
@@ -34,6 +36,7 @@ export async function PUT(request: NextRequest) {
           where: {
             cartId: cart.id,
             productId: productId,
+            ...line,
           },
         });
       }
@@ -55,49 +58,23 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: "Cart not found" }, { status: 404 });
     }
 
-    // Check if the item exists
+    // Only a line already in the cart changes here: adding goes through /api/cart/add, which checks the Variant.
     const existingCartItem = await prisma.cartItem.findFirst({
       where: {
         cartId: cart.id,
         productId: productId,
+        ...line,
       },
     });
 
-    if (existingCartItem) {
-      // Update quantity if item exists
-      await prisma.cartItem.update({
-        where: { id: existingCartItem.id },
-        data: { quantity },
-      });
-    } else {
-      // Get product price for new item
-      const product = await prisma.product.findUnique({
-        where: { id: productId },
-      });
-
-      if (!product) {
-        return NextResponse.json(
-          { error: "Product not found" },
-          { status: 404 }
-        );
-      }
-
-      // Calculate effective price (considering sale)
-      const effectivePrice =
-        product.salePercent > 0
-          ? product.price - (product.price * product.salePercent) / 100
-          : product.price;
-
-      // Create new cart item
-      await prisma.cartItem.create({
-        data: {
-          cartId: cart.id,
-          productId: productId,
-          quantity,
-          priceAtTimeOfAddition: effectivePrice,
-        },
-      });
+    if (!existingCartItem) {
+      return NextResponse.json({ error: "That item isn't in your cart" }, { status: 404 });
     }
+
+    await prisma.cartItem.update({
+      where: { id: existingCartItem.id },
+      data: { quantity },
+    });
 
     return NextResponse.json({ success: true });
   } catch (error) {

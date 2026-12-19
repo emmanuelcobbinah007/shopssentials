@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { variantInclude, variantView } from "@/lib/variantView";
 import { PrismaClient } from "../../../generated/prisma";
 
 const prisma = new PrismaClient();
@@ -113,6 +114,7 @@ export async function GET(request: NextRequest) {
               rating: true,
             },
           },
+          ...variantInclude,
         },
         orderBy,
         skip,
@@ -132,12 +134,10 @@ export async function GET(request: NextRequest) {
           : 0;
 
       const isOnSale = product.salePercent > 0;
-      const originalPrice = isOnSale
-        ? `GHS${product.price.toFixed(2)}`
-        : undefined;
-      const currentPrice = isOnSale
-        ? `GHS${(product.price * (1 - product.salePercent / 100)).toFixed(2)}`
-        : `GHS${product.price.toFixed(2)}`;
+      // The cheapest Variant's price; a Product with several Variants is chosen on its page.
+      const view = variantView(product);
+      const originalPrice = view.originalPrice;
+      const currentPrice = view.price;
 
       return {
         id: product.id,
@@ -149,7 +149,9 @@ export async function GET(request: NextRequest) {
         category: product.category.name.toLowerCase().replace(/\s+/g, "-"),
         rating: averageRating,
         reviews: reviewCount,
-        inStock: product.stock > 0,
+        inStock: view.inStock,
+        hasVariants: view.hasVariants,
+        priceRange: view.priceRange,
         isOnSale: isOnSale,
         salePercent: isOnSale ? product.salePercent : undefined,
         categoryId: product.categoryId,

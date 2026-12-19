@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import axios from "axios";
+import type { VariantOption } from "@/lib/variantView";
 
 export interface Product {
   id: string;
@@ -22,6 +23,14 @@ export interface Product {
   stock?: number;
   salePercent?: number;
   features?: string[];
+  /** True when the Customer must choose a Variant (on the product page) before buying. */
+  hasVariants?: boolean;
+  /** "GHS120.00 – GHS345.00" when the Variants cost different amounts. */
+  priceRange?: string;
+  /** The picker's heading. */
+  variantLabel?: string;
+  /** The picker's options; only on the product page. */
+  variants?: VariantOption[];
 }
 
 export interface Category {
