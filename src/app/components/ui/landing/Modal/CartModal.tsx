@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import Image from "next/image";
 import { CloseCircle, Add, Minus, Trash } from "iconsax-reactjs";
-import { useCart, CartItem } from "@/app/contexts/CartContext";
+import { useCart, CartItem, cartLineKey } from "@/app/contexts/CartContext";
 import { useAuth } from "@/app/contexts/AuthContext";
 import { useRouter } from "next/navigation";
 import CheckoutModal from "./CheckoutModal";
@@ -185,6 +185,9 @@ const CartModal: React.FC<CartModalProps> = ({
         <h4 className="text-sm font-medium text-gray-900 truncate">
           {item.product.name}
         </h4>
+        {item.size && (
+          <p className="text-xs text-gray-500 truncate">{item.size}</p>
+        )}
         <p className="text-sm text-gray-500">
           {formatPrice(item.product.price)}
         </p>
@@ -192,7 +195,7 @@ const CartModal: React.FC<CartModalProps> = ({
       <div className="flex items-center gap-2">
         <button
           onClick={async () =>
-            await updateQuantity(item.product.id, item.quantity - 1)
+            await updateQuantity(item.product.id, item.quantity - 1, item.variantId)
           }
           className="w-6 h-6 rounded-full bg-gray-100 flex items-center justify-center hover:bg-gray-200 transition-colors"
         >
@@ -203,7 +206,7 @@ const CartModal: React.FC<CartModalProps> = ({
         </span>
         <button
           onClick={async () =>
-            await updateQuantity(item.product.id, item.quantity + 1)
+            await updateQuantity(item.product.id, item.quantity + 1, item.variantId)
           }
           className="w-6 h-6 rounded-full bg-gray-100 flex items-center justify-center hover:bg-gray-200 transition-colors"
         >
@@ -211,7 +214,7 @@ const CartModal: React.FC<CartModalProps> = ({
         </button>
       </div>
       <button
-        onClick={async () => await removeFromCart(item.product.id)}
+        onClick={async () => await removeFromCart(item.product.id, item.variantId)}
         className="p-1 rounded-full hover:bg-red-50 transition-colors ml-2"
       >
         <Trash size={16} color="#ef4444" />
@@ -350,7 +353,7 @@ const CartModal: React.FC<CartModalProps> = ({
             {/* Cart Items */}
             <div className="flex-1 mb-6">
               {items.map((item) => (
-                <CartItem key={item.product.id} item={item} />
+                <CartItem key={cartLineKey(item)} item={item} />
               ))}
             </div>
 

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { CloseCircle } from "iconsax-reactjs";
-import { useCart } from "@/app/contexts/CartContext";
+import { useCart, cartLineKey } from "@/app/contexts/CartContext";
 import { useAuth } from "@/app/contexts/AuthContext";
 import { usePaystack, toKobo } from "@/app/hooks/usePaystack";
 import { toast } from "react-toastify";
@@ -104,6 +104,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
       const orderItems = items.map((item) => ({
         productId: item.product.id.toString(),
         quantity: item.quantity,
+        variantId: item.variantId,
       }));
 
       const response = await axios.post("/api/orders", {
@@ -307,7 +308,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
             <div className="space-y-3 max-h-48 overflow-y-auto">
               {items.map((item) => (
                 <div
-                  key={item.product.id}
+                  key={cartLineKey(item)}
                   className="flex items-center gap-3 py-2 border-b border-gray-100 last:border-b-0"
                 >
                   <div className="w-12 h-12 bg-gray-100 rounded-lg flex items-center justify-center">
@@ -323,6 +324,9 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     <h4 className="text-sm font-medium text-gray-900 truncate">
                       {item.product.name}
                     </h4>
+                    {item.size && (
+                      <p className="text-xs text-gray-500 truncate">{item.size}</p>
+                    )}
                     <p className="text-sm text-gray-500">
                       Qty: {item.quantity} × {formatPrice(item.product.price)}
                     </p>

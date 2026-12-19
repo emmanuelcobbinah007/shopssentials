@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { customerIdFrom, signInRequired } from "@/lib/customer";
 import { PrismaClient, Prisma } from "@/generated/prisma";
+import { chargePrice, lineVariantFields, resolveOrderVariant } from "@/lib/variantRules";
 
 const prisma = new PrismaClient();
 
@@ -133,6 +134,7 @@ export async function POST(request: NextRequest) {
         images: true,
         category: true,
         subCategory: true,
+        variants: true,
       },
     });
 
@@ -150,6 +152,14 @@ export async function POST(request: NextRequest) {
     // Create a map for quick lookup
     const productMap = new Map(products.map((p) => [p.id, p]));
 
+    // Each item's Variant and price, worked out once on the server. Payment has
+    // already been taken, so a Variant that sold out meanwhile is still recorded.
+    const pricedItem = (item: { productId: string; variantId?: string | null }) => {
+      const product = productMap.get(item.productId)!;
+      const variant = resolveOrderVariant(product, item.variantId);
+      return { variant, line: lineVariantFields(variant), unitPrice: chargePrice(product, variant) };
+    };
+
     // Validate all products exist and calculate subtotal
     for (const item of items) {
       const product = productMap.get(item.productId);
@@ -159,11 +169,7 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
-      const effectivePrice =
-        product.salePercent > 0
-          ? product.price - (product.price * product.salePercent) / 100
-          : product.price;
-      subtotal += effectivePrice * item.quantity;
+      subtotal += pricedItem(item).unitPrice * item.quantity;
     }
 
     // Validate promo code if provided
@@ -209,27 +215,18 @@ export async function POST(request: NextRequest) {
         // Create order items
         await Promise.all(
           items.map(
-            (item: { productId: string; quantity: number; size?: string }) =>
-              (async () => {
-                // Use product from the map (already fetched outside transaction)
-                const product = productMap.get(item.productId)!; // We know it exists from validation above
-
-                const effectivePrice =
-                  product.salePercent > 0
-                    ? product.price -
-                      (product.price * product.salePercent) / 100
-                    : product.price;
-
-                return tx.orderItem.create({
-                  data: {
-                    orderId: newOrder.id,
-                    productId: item.productId,
-                    quantity: item.quantity,
-                    size: item.size || null,
-                    priceAtTimeOfOrder: effectivePrice,
-                  },
-                });
-              })()
+            (item: { productId: string; quantity: number; variantId?: string | null }) => {
+              const { line, unitPrice } = pricedItem(item);
+              return tx.orderItem.create({
+                data: {
+                  orderId: newOrder.id,
+                  productId: item.productId,
+                  quantity: item.quantity,
+                  ...line,
+                  priceAtTimeOfOrder: unitPrice,
+                },
+              });
+            }
           )
         );
 
@@ -258,16 +255,13 @@ export async function POST(request: NextRequest) {
         // Build the complete order object manually to avoid expensive query
         const orderItemsWithProducts = items.map((item, index) => {
           const product = productMap.get(item.productId)!;
-          const effectivePrice =
-            product.salePercent > 0
-              ? product.price - (product.price * product.salePercent) / 100
-              : product.price;
+          const { line, unitPrice } = pricedItem(item);
 
           return {
             id: `temp-${index}`, // Temporary ID since we don't have the real one yet
             quantity: item.quantity,
-            size: item.size || null,
-            priceAtTimeOfOrder: effectivePrice,
+            ...line,
+            priceAtTimeOfOrder: unitPrice,
             product: {
               id: product.id,
               name: product.name,

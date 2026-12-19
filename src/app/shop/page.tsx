@@ -8,6 +8,7 @@ import Sidebar from "../components/ui/landing/Sidebar";
 import { useCart } from "../contexts/CartContext";
 import { useProducts, Product, useCategories } from "../hooks/useProducts";
 import { ShoppingBag } from "iconsax-reactjs";
+import { toast } from "react-toastify";
 
 // Loading component for Suspense
 function ShopPageSkeleton() {
@@ -207,10 +208,16 @@ const ShopPageContent: React.FC = () => {
     viewMode: "grid" | "list";
   }> = ({ product, viewMode }) => {
     const { addToCart, isInCart } = useCart();
+    const router = useRouter();
 
-    const handleAddToCart = (e: React.MouseEvent) => {
+    const handleAddToCart = async (e: React.MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      // A Product with Variants is chosen on its page.
+      if (product.hasVariants) {
+        router.push(`/product/${product.id}`);
+        return;
+      }
       // Convert product to match CartContext Product interface
       const cartProduct = {
         id: product.id,
@@ -219,7 +226,16 @@ const ShopPageContent: React.FC = () => {
         image: product.image,
         category: product.category,
       };
-      addToCart(cartProduct, 1);
+      try {
+        await addToCart(cartProduct, 1);
+      } catch (error) {
+        console.error("Error adding to cart:", error);
+        toast.error(
+          error instanceof Error && error.message.includes("Authentication required")
+            ? "You must be signed in to add items to your cart"
+            : "Failed to add item to cart. Please try again."
+        );
+      }
     };
 
     if (viewMode === "list") {
@@ -269,7 +285,7 @@ const ShopPageContent: React.FC = () => {
                       {product.price ? (
                         <>
                           <span className="text-xl font-bold text-[#3474c0]">
-                            {product.price}
+                            {product.priceRange ? `From ${product.price}` : product.price}
                           </span>
                           <span className="text-lg text-gray-500 line-through">
                             {product.originalPrice}
@@ -287,13 +303,17 @@ const ShopPageContent: React.FC = () => {
                       <button
                         onClick={handleAddToCart}
                         className={`px-6 py-3 rounded-lg font-medium transition-colors flex items-center justify-center gap-2 ${
-                          isInCart(product.id)
+                          isInCart(product.id) && !product.hasVariants
                             ? "bg-green-500 text-white hover:bg-green-600"
                             : "bg-[#3474c0] text-white hover:bg-[#2a5a9e]"
                         }`}
                       >
                         <ShoppingBag size={16} />
-                        {isInCart(product.id) ? "Added to Cart" : "Add to Cart"}
+                        {product.hasVariants
+                          ? "Choose options"
+                          : isInCart(product.id)
+                          ? "Added to Cart"
+                          : "Add to Cart"}
                       </button>
                     ) : (
                       <button
@@ -347,7 +367,7 @@ const ShopPageContent: React.FC = () => {
               {product.price ? (
                 <>
                   <span className="text-xl font-bold text-[#3474c0]">
-                    {product.price}
+                    {product.priceRange ? `From ${product.price}` : product.price}
                   </span>
                   <span className="text-lg text-gray-500 line-through">
                     {product.originalPrice}
@@ -369,13 +389,17 @@ const ShopPageContent: React.FC = () => {
             <button
               onClick={handleAddToCart}
               className={`w-full py-2 px-2 rounded-lg font-medium transition-colors flex items-center justify-center gap-2 ${
-                isInCart(product.id)
+                isInCart(product.id) && !product.hasVariants
                   ? "bg-green-500 text-white hover:bg-green-600"
                   : "bg-[#3474c0] text-white hover:bg-[#2a5a9e]"
               }`}
             >
               <ShoppingBag size={16} />
-              {isInCart(product.id) ? "Added to Cart" : "Add to Cart"}
+              {product.hasVariants
+                ? "Choose options"
+                : isInCart(product.id)
+                ? "Added to Cart"
+                : "Add to Cart"}
             </button>
           ) : (
             <button
