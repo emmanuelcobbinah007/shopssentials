@@ -20,7 +20,24 @@ interface Product {
 export interface CartItem {
   product: Product;
   quantity: number;
+  /** The Variant bought; null for a Product without Variants. */
+  variantId: string | null;
+  /** The Variant's name as shown to the Customer; null for the Default Variant. */
+  size: string | null;
 }
+
+/** The Variant chosen on the product page, if any. */
+export interface CartVariant {
+  id: string;
+  name: string;
+}
+
+/** One cart line per Product and Variant. */
+const sameLine = (item: CartItem, productId: string, variantId: string | null) =>
+  item.product.id === productId && item.variantId === variantId;
+
+/** A stable key for a cart line, e.g. for React lists. */
+export const cartLineKey = (item: CartItem) => `${item.product.id}:${item.variantId ?? ""}`;
 
 interface CartState {
   items: CartItem[];
@@ -29,9 +46,10 @@ interface CartState {
 }
 
 interface CartContextType extends CartState {
-  addToCart: (product: Product, quantity?: number) => void;
-  removeFromCart: (productId: string) => void;
-  updateQuantity: (productId: string, quantity: number) => void;
+  /** Adds to the cart; resolves once saved, or rejects with the server's reason (e.g. sold out). */
+  addToCart: (product: Product, quantity?: number, variant?: CartVariant | null) => Promise<void>;
+  removeFromCart: (productId: string, variantId?: string | null) => void;
+  updateQuantity: (productId: string, quantity: number, variantId?: string | null) => void;
   clearCart: () => Promise<void>;
   isInCart: (productId: string) => boolean;
   loadUserCart: (userId: string) => Promise<void>;
@@ -73,68 +91,53 @@ export const CartProvider: React.FC<{ children: ReactNode }> = ({
   // Calculate total item count
   const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
 
-  const addToCart = (product: Product, quantity: number = 1) => {
+  const addToCart = async (
+    product: Product,
+    quantity: number = 1,
+    variant: CartVariant | null = null
+  ) => {
     if (!isAuthenticated || !user) {
       throw new Error(
         "Authentication required. Please log in to add items to your cart."
       );
     }
+    const variantId = variant?.id ?? null;
 
     // Optimistic update - update local state immediately
     setItems((prevItems) => {
-      const existingItem = prevItems.find(
-        (item) => item.product.id === product.id
-      );
-
+      const existingItem = prevItems.find((item) => sameLine(item, product.id, variantId));
       if (existingItem) {
-        // Update quantity if item already exists
         return prevItems.map((item) =>
-          item.product.id === product.id
+          sameLine(item, product.id, variantId)
             ? { ...item, quantity: item.quantity + quantity }
             : item
         );
-      } else {
-        // Add new item
-        return [...prevItems, { product, quantity }];
       }
+      return [...prevItems, { product, quantity, variantId, size: variant?.name ?? null }];
     });
 
-    // Persist to database
-    axios
-      .post("/api/cart/add", {
-        userId: user.id,
+    // Persist to database; the server checks the Variant and sets the price.
+    try {
+      await axios.post("/api/cart/add", {
         productId: product.id,
         quantity,
-      })
-      .catch((error) => {
-        console.error("Failed to save cart item to database:", error);
-        // Revert the optimistic update
-        setItems((prevItems) => {
-          const existingItem = prevItems.find(
-            (item) => item.product.id === product.id
-          );
-
-          if (existingItem) {
-            // If it was existing, subtract the quantity
-            const newQuantity = existingItem.quantity - quantity;
-            if (newQuantity <= 0) {
-              return prevItems.filter((item) => item.product.id !== product.id);
-            } else {
-              return prevItems.map((item) =>
-                item.product.id === product.id
-                  ? { ...item, quantity: newQuantity }
-                  : item
-              );
-            }
-          } else {
-            // If it was new, remove it
-            return prevItems.filter((item) => item.product.id !== product.id);
-          }
-        });
+        variantId: variantId ?? undefined,
       });
+    } catch (error) {
+      console.error("Failed to save cart item to database:", error);
+      // Revert the optimistic update
+      setItems((prevItems) =>
+        prevItems.flatMap((item) => {
+          if (!sameLine(item, product.id, variantId)) return [item];
+          const newQuantity = item.quantity - quantity;
+          return newQuantity > 0 ? [{ ...item, quantity: newQuantity }] : [];
+        })
+      );
+      throw error;
+    }
   };
 
-  const removeFromCart = (productId: string) => {
+  const removeFromCart = (productId: string, variantId: string | null = null) => {
     if (!isAuthenticated || !user) {
       throw new Error(
         "Authentication required. Please log in to remove items from your cart."
@@ -143,12 +146,12 @@ export const CartProvider: React.FC<{ children: ReactNode }> = ({
 
     // Optimistic update - update local state immediately
     setItems((prevItems) =>
-      prevItems.filter((item) => item.product.id !== productId)
+      prevItems.filter((item) => !sameLine(item, productId, variantId))
     );
 
     // Persist to database
     axios
-      .delete("/api/cart/remove", { data: { userId: user.id, productId } })
+      .delete("/api/cart/remove", { data: { productId, variantId } })
       .catch((error) => {
         console.error("Failed to remove cart item from database:", error);
         // Revert the optimistic update - need to reload cart
@@ -156,7 +159,11 @@ export const CartProvider: React.FC<{ children: ReactNode }> = ({
       });
   };
 
-  const updateQuantity = (productId: string, quantity: number) => {
+  const updateQuantity = (
+    productId: string,
+    quantity: number,
+    variantId: string | null = null
+  ) => {
     if (!isAuthenticated || !user) {
       throw new Error(
         "Authentication required. Please log in to update your cart."
@@ -164,20 +171,20 @@ export const CartProvider: React.FC<{ children: ReactNode }> = ({
     }
 
     if (quantity <= 0) {
-      removeFromCart(productId);
+      removeFromCart(productId, variantId);
       return;
     }
 
     // Optimistic update - update local state immediately
     setItems((prevItems) =>
       prevItems.map((item) =>
-        item.product.id === productId ? { ...item, quantity } : item
+        sameLine(item, productId, variantId) ? { ...item, quantity } : item
       )
     );
 
     // Persist to database
     axios
-      .put("/api/cart/update", { userId: user.id, productId, quantity })
+      .put("/api/cart/update", { productId, quantity, variantId })
       .catch((error) => {
         console.error("Failed to update cart item in database:", error);
         // Revert the optimistic update - reload cart
@@ -227,6 +234,8 @@ export const CartProvider: React.FC<{ children: ReactNode }> = ({
           };
           quantity: number;
           priceAtTimeOfAddition: number;
+          variantId?: string | null;
+          size?: string | null;
         };
         return {
           product: {
@@ -239,6 +248,8 @@ export const CartProvider: React.FC<{ children: ReactNode }> = ({
             category: i.product.category?.name || "General",
           },
           quantity: i.quantity,
+          variantId: i.variantId ?? null,
+          size: i.size ?? null,
         };
       });
       console.log("Setting cart items from API:", cartItems.length);

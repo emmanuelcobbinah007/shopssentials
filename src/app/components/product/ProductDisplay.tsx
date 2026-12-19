@@ -13,6 +13,8 @@ import { Add, Minus } from "iconsax-reactjs";
 import CheckoutModal from "../ui/landing/Modal/CheckoutModal";
 import ProductReviews from "../ui/ProductReviews";
 import RelatedProducts from "./RelatedProducts";
+import VariantPicker from "./VariantPicker";
+import type { VariantOption } from "@/lib/variantView";
 
 interface ProductDisplayProps {
   product: Product;
@@ -29,6 +31,53 @@ const ProductDisplay: React.FC<ProductDisplayProps> = ({ product }) => {
 
   const { addToCart, isLoading: cartLoading, clearCart } = useCart();
   const { user } = useAuth();
+
+  // The Variant the Customer has chosen; the only one is chosen for them.
+  const options = React.useMemo(() => product.variants ?? [], [product.variants]);
+  const needsChoice = Boolean(product.hasVariants);
+  const variantLabel = product.variantLabel || "Size";
+  const [selectedVariant, setSelectedVariant] = React.useState<VariantOption | null>(
+    options.length === 1 && options[0].stock > 0 ? options[0] : null
+  );
+  const shownPrice = selectedVariant?.price ?? product.priceRange ?? product.price;
+  const shownOriginalPrice = selectedVariant
+    ? selectedVariant.originalPrice
+    : product.priceRange
+    ? undefined
+    : product.originalPrice;
+  const availableStock = selectedVariant ? selectedVariant.stock : product.stock ?? 10;
+  const inStock = selectedVariant ? selectedVariant.stock > 0 : product.inStock;
+  const maxQuantity = Math.max(1, Math.min(10, availableStock));
+  const chooseFirstMessage = `Please choose a ${variantLabel.toLowerCase()}`;
+
+  const selectVariant = (option: VariantOption) => {
+    setSelectedVariant(option);
+    setSelectedQuantity((quantity) => Math.min(quantity, Math.max(1, Math.min(10, option.stock))));
+  };
+
+  /** The product as the cart stores it, priced for the chosen Variant. */
+  const cartProduct = () => ({
+    id: product.id,
+    name: product.name,
+    price: selectedVariant?.price ?? product.price,
+    image: product.images?.[0] || product.image,
+    category: product.categoryName || product.category,
+  });
+  const cartVariant = () =>
+    selectedVariant ? { id: selectedVariant.id, name: selectedVariant.name } : null;
+
+  /** The server's reason for refusing (e.g. sold out), else a general message. */
+  const cartErrorMessage = (error: unknown) => {
+    if (axios.isAxiosError(error)) {
+      if (error.response?.status === 401) return "You must be signed in to add items to your cart";
+      const reason = error.response?.data?.error;
+      if (typeof reason === "string" && error.response?.status !== 500) return reason;
+    }
+    if (error instanceof Error && error.message.includes("Authentication required")) {
+      return "You must be signed in to add items to your cart";
+    }
+    return "Failed to add item to cart. Please try again.";
+  };
 
   const images =
     product.images && product.images.length > 0
@@ -80,6 +129,7 @@ const ProductDisplay: React.FC<ProductDisplayProps> = ({ product }) => {
         {
           productId: product.id.toString(),
           quantity: selectedQuantity,
+          variantId: selectedVariant?.id ?? null,
         },
       ];
 
@@ -109,7 +159,12 @@ const ProductDisplay: React.FC<ProductDisplayProps> = ({ product }) => {
       return;
     }
 
-    if (!product.inStock) {
+    if (needsChoice && !selectedVariant) {
+      toast.error(chooseFirstMessage);
+      return;
+    }
+
+    if (!inStock) {
       toast.error("Product is out of stock");
       return;
     }
@@ -119,22 +174,14 @@ const ProductDisplay: React.FC<ProductDisplayProps> = ({ product }) => {
       clearCart();
 
       // Add current product to cart for checkout modal
-      const cartProduct = {
-        id: product.id,
-        name: product.name,
-        price: product.price,
-        image: product.images?.[0] || product.image,
-        category: product.categoryName || product.category,
-      };
-
-      await addToCart(cartProduct, selectedQuantity);
+      await addToCart(cartProduct(), selectedQuantity, cartVariant());
 
       // Open checkout modal
       setShowCheckoutModal(true);
       setTimeout(() => setAnimateModal(true), 50);
     } catch (error) {
       console.error("Error initiating purchase:", error);
-      toast.error("Error initiating purchase. Please try again.");
+      toast.error(cartErrorMessage(error));
     }
   };
 
@@ -166,31 +213,17 @@ const ProductDisplay: React.FC<ProductDisplayProps> = ({ product }) => {
   };
 
   const handleAddToCart = async () => {
+    if (needsChoice && !selectedVariant) {
+      toast.error(chooseFirstMessage);
+      return;
+    }
     try {
-      // Transform product data to match CartContext Product interface
-      const cartProduct = {
-        id: product.id,
-        name: product.name,
-        price: product.price,
-        image: product.images?.[0] || product.image,
-        category: product.categoryName || product.category,
-      };
-
-      await addToCart(cartProduct, selectedQuantity);
-      toast.success(`Added ${selectedQuantity} ${product.name} to cart!`);
+      await addToCart(cartProduct(), selectedQuantity, cartVariant());
+      const what = selectedVariant ? `${product.name} (${selectedVariant.name})` : product.name;
+      toast.success(`Added ${selectedQuantity} ${what} to cart!`);
     } catch (error) {
       console.error("Error adding to cart:", error);
-
-      // Check if it's an authentication error
-      if (
-        axios.isAxiosError(error) &&
-        (error.message?.includes("Authentication required") ||
-          error.response?.status === 401)
-      ) {
-        toast.error("You must be signed in to add items to your cart");
-      } else {
-        toast.error("Failed to add item to cart. Please try again.");
-      }
+      toast.error(cartErrorMessage(error));
     }
   };
 
@@ -299,23 +332,21 @@ const ProductDisplay: React.FC<ProductDisplayProps> = ({ product }) => {
                 )}
                 <div
                   className={`text-sm font-medium ${
-                    product.inStock ? "text-green-600" : "text-red-600"
+                    inStock ? "text-green-600" : "text-red-600"
                   }`}
                 >
-                  {product.inStock ? "✓ In Stock" : "✗ Out of Stock"}
+                  {inStock ? "✓ In Stock" : "✗ Out of Stock"}
                 </div>
               </div>
 
               <div className="border-t border-b border-gray-200 py-6">
                 <div className="flex items-center">
                   <span className="text-3xl font-bold text-[#3474c0] mr-4">
-                    {product.originalPrice
-                      ? product.originalPrice
-                      : product.price}
+                    {shownPrice}
                   </span>
-                  {product.originalPrice && (
+                  {shownOriginalPrice && (
                     <span className="text-lg text-gray-500 line-through">
-                      {product.price}
+                      {shownOriginalPrice}
                     </span>
                   )}
                 </div>
@@ -330,6 +361,14 @@ const ProductDisplay: React.FC<ProductDisplayProps> = ({ product }) => {
 
               {/* Quantity Selector */}
               <div className="space-y-4">
+                {needsChoice && (
+                  <VariantPicker
+                    label={variantLabel}
+                    options={options}
+                    selectedId={selectedVariant?.id ?? null}
+                    onSelect={selectVariant}
+                  />
+                )}
                 <div className="flex items-center gap-4">
                   <label
                     htmlFor="quantity"
@@ -355,14 +394,14 @@ const ProductDisplay: React.FC<ProductDisplayProps> = ({ product }) => {
                     </span>
                     <button
                       onClick={() =>
-                        setSelectedQuantity(Math.min(10, selectedQuantity + 1))
+                        setSelectedQuantity(Math.min(maxQuantity, selectedQuantity + 1))
                       }
                       className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center hover:bg-gray-200 transition-colors"
-                      disabled={selectedQuantity >= 10}
+                      disabled={selectedQuantity >= maxQuantity}
                     >
                       <Add
                         size={16}
-                        color={selectedQuantity >= 10 ? "#ccc" : "#333"}
+                        color={selectedQuantity >= maxQuantity ? "#ccc" : "#333"}
                       />
                     </button>
                   </div>
@@ -372,9 +411,9 @@ const ProductDisplay: React.FC<ProductDisplayProps> = ({ product }) => {
                 <div className="flex gap-4">
                   <button
                     onClick={handleBuyNow}
-                    disabled={!product.inStock || isProcessing}
+                    disabled={!inStock || isProcessing}
                     className={`flex-1 py-3 px-6 rounded-lg font-semibold transition-colors ${
-                      product.inStock && !isProcessing
+                      inStock && !isProcessing
                         ? "bg-[#3474c0] hover:bg-[#4f8bd6] text-white"
                         : "bg-gray-300 text-gray-500 cursor-not-allowed"
                     }`}
@@ -384,7 +423,7 @@ const ProductDisplay: React.FC<ProductDisplayProps> = ({ product }) => {
                         <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-2"></div>
                         Processing...
                       </div>
-                    ) : !product.inStock ? (
+                    ) : !inStock ? (
                       "Out of Stock"
                     ) : (
                       "Buy Now"
@@ -392,7 +431,7 @@ const ProductDisplay: React.FC<ProductDisplayProps> = ({ product }) => {
                   </button>
                   <button
                     onClick={handleAddToCart}
-                    disabled={cartLoading || !product.inStock}
+                    disabled={cartLoading || !inStock}
                     className="px-6 py-3 border border-gray-300 rounded-lg font-semibold text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {cartLoading ? "Adding..." : "Add to Cart"}
